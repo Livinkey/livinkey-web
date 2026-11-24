@@ -14,26 +14,50 @@ const API_BASE = 'https://api.livinkey.com/api';
 // API HELPER FUNCTIONS
 // ============================================================
 
-async function apiFetch(endpoint, options = {}) {
-    const url = `${API_BASE}${endpoint}`;
-    const config = {
-        headers: {
-            'Content-Type': 'application/json',
-            ...options.headers,
-        },
-        ...options,
-    };
+const LK_PERSIST_TTL = 45 * 1000;   // fresh window for repeat navigations
+function lkStoreGet(key) { try { return JSON.parse(sessionStorage.getItem('lk_api:' + key) || 'null'); } catch (e) { return null; } }
+function lkStoreSet(key, data) { try { sessionStorage.setItem('lk_api:' + key, JSON.stringify({ at: Date.now(), data: data })); } catch (e) {} }
 
+async function lkFetchJson(url, config, attempt) {
+    // A sleeping server can take a while to answer the very first request: allow 25s, retry once.
+    const ctl = window.AbortController ? new AbortController() : null;
+    const timer = setTimeout(function () { if (ctl) ctl.abort(); }, 25000);
     try {
-        const response = await fetch(url, config);
+        const response = await fetch(url, Object.assign({}, config, ctl ? { signal: ctl.signal } : {}));
         const data = await response.json();
-
         if (!response.ok) {
-            throw new Error(data.message || `API Error: ${response.status}`);
+            const err = new Error(data.message || `API Error: ${response.status}`);
+            err.status = response.status;
+            throw err;
         }
-
         return data;
     } catch (error) {
+        if (!attempt && !error.status) return lkFetchJson(url, config, 1);
+        throw error;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function apiFetch(endpoint, options = {}) {
+    const url = `${API_BASE}${endpoint}`;
+    const isGet = !options.method || String(options.method).toUpperCase() === 'GET';
+    const persist = isGet && endpoint.indexOf('/public/') === 0;
+    const stored = persist ? lkStoreGet(endpoint) : null;
+    if (stored && Date.now() - stored.at < LK_PERSIST_TTL) return stored.data;
+
+    // No custom headers on plain GETs -> no CORS preflight round trip.
+    const config = isGet && !options.headers
+        ? Object.assign({}, options)
+        : Object.assign({}, options, { headers: Object.assign({ 'Content-Type': 'application/json' }, options.headers) });
+
+    try {
+        const data = await lkFetchJson(url, config, 0);
+        if (persist) lkStoreSet(endpoint, data);
+        return data;
+    } catch (error) {
+        // Offline / server hiccup: show the last good data instead of an error.
+        if (stored) return stored.data;
         console.error(`API Fetch Error [${endpoint}]:`, error);
         throw error;
     }

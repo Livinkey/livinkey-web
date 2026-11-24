@@ -7,6 +7,7 @@
     <link rel="icon" href="assets/logo.png" type="image/png" />
     <link rel="apple-touch-icon" href="assets/logo.png" />
     <link rel="manifest" href="assets/site.webmanifest" />
+    <link rel="prefetch" href="home.html" />
     <meta name="msapplication-TileColor" content="#14170F" />
     <meta name="msapplication-TileImage" content="assets/logo.png" />
     <meta name="theme-color" content="#FBFBF6" />
@@ -488,6 +489,7 @@
             }
         }
     </style>
+    <link rel="preconnect" href="https://api.livinkey.com" crossorigin />
 </head>
 <body>
     <div class="splash-container">
@@ -520,10 +522,13 @@
     
     <script>
         // Auto-redirect to home after loading
+        // Returning visitors skip the splash; first-time visitors see it briefly.
+        var seen = false;
+        try { seen = localStorage.getItem('lk_splash') === '1'; localStorage.setItem('lk_splash', '1'); } catch (e) {}
         setTimeout(() => {
-            window.location.href = 'home.html';
-        }, 3000);
+            window.location.replace('home.html');
+        }, seen ? 0 : 900);
     </script>
-<script src="js/site-config.js"></script>
+<script defer src="js/site-config.js"></script>
 </body>
 </html>
